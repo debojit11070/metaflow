@@ -1826,7 +1826,9 @@ class Task(MetaflowObject):
         if filecache is None:
             filecache = FileCache()
 
-        attempt = self.current_attempt
+        # Use attempt from meta_dict instead of calling self.current_attempt
+        # to avoid redundant metadata fetches
+        attempt = int(meta_dict.get("attempt", 0))
         logs = filecache.get_logs_stream(
             ds_type, ds_root, stream, attempt, *self.path_components
         )
@@ -1875,7 +1877,9 @@ class Task(MetaflowObject):
             return 0
         if filecache is None:
             filecache = FileCache()
-        attempt = self.current_attempt
+        # Use attempt from meta_dict instead of calling self.current_attempt
+        # to avoid redundant metadata fetches
+        attempt = int(meta_dict.get("attempt", 0))
 
         return filecache.get_log_size(
             ds_type, ds_root, stream, attempt, *self.path_components
