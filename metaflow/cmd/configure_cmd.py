@@ -81,14 +81,48 @@ def get_env(profile):
 
 
 def persist_env(env_dict, profile):
-    # TODO: Should we persist empty env_dict or notify user differently?
+    """
+    Persist environment configuration to config.json.
+    
+    Returns:
+        True if write succeeded, False if aborted (e.g., empty config in interactive mode)
+    """
+    # Normalize None to empty dict
+    if env_dict is None:
+        env_dict = {}
+    
     path = get_config_path(profile)
-
+    
+    # Guard against empty configuration
+    if not env_dict:
+        echo(
+            "\nWarning: The configuration to be saved is empty. "
+            "This will overwrite any existing settings.",
+            fg="yellow",
+            bold=True,
+        )
+        
+        # In interactive contexts (TTY), prompt for confirmation
+        stdin_stream = click.get_text_stream("stdin")
+        if stdin_stream.isatty():
+            if not click.confirm("Do you want to proceed?", default=False):
+                echo("Configuration save aborted. No changes were made.", fg="red")
+                return False
+        else:
+            # In non-interactive contexts (CI, piped stdin), abort by default
+            echo(
+                "Configuration save aborted in non-interactive context. "
+                "No changes were made.",
+                fg="red",
+            )
+            return False
+    
     with open(path, "w") as f:
         json.dump(env_dict, f, indent=4, sort_keys=True)
 
     echo("\nConfiguration successfully written to ", nl=False, bold=True)
     echo('"%s"' % path, fg="cyan")
+    return True
 
 
 @configure.command(help="Reset configuration to disable cloud access.")
@@ -178,12 +212,16 @@ def import_from(profile, input_filename):
     env_dict = {}
     with open(input_path, "r") as f:
         env_dict = json.load(f)
-    echo("Configuration successfully read from: ", nl=False)
-    echo('"%s"' % input_path, fg="cyan")
 
     # Persist configuration.
     confirm_overwrite_config(profile)
-    persist_env(env_dict, profile)
+    if persist_env(env_dict, profile):
+        echo("Configuration successfully read from: ", nl=False)
+        echo('"%s"' % input_path, fg="cyan")
+    else:
+        raise click.ClickException(
+            "Failed to persist configuration from " + click.style('"%s"' % input_path, fg="red")
+        )
 
 
 @configure.command(help="Configure metaflow to access hosted sandbox.")
@@ -226,7 +264,8 @@ def sandbox(profile, overwrite):
             "Could not decode the sandbox " "configuration. Please contact us."
         )
     # Persist to a file.
-    persist_env(env_dict, profile)
+    if not persist_env(env_dict, profile):
+        raise click.ClickException("Failed to save sandbox configuration.")
 
 
 def cyan(string):
@@ -802,7 +841,8 @@ def azure(ctx, profile):
     env = {}
     env.update(configure_azure_datastore_and_metadata(existing_env))
 
-    persist_env({k: v for k, v in env.items() if v}, profile)
+    if not persist_env({k: v for k, v in env.items() if v}, profile):
+        raise click.ClickException("Failed to save Azure configuration.")
 
     # Prompt user to also configure Kubernetes for compute if using azure
     if env.get("METAFLOW_DEFAULT_DATASTORE") == "azure":
@@ -843,7 +883,8 @@ def gcp(ctx, profile):
     env = {}
     env.update(configure_gs_datastore_and_metadata(existing_env))
 
-    persist_env({k: v for k, v in env.items() if v}, profile)
+    if not persist_env({k: v for k, v in env.items() if v}, profile):
+        raise click.ClickException("Failed to save GCP configuration.")
 
     # Prompt user to also configure Kubernetes for compute if using Google Cloud Storage
     if env.get("METAFLOW_DEFAULT_DATASTORE") == "gs":
@@ -901,7 +942,8 @@ def aws(ctx, profile):
         ):
             env.update(configure_aws_batch(existing_env))
 
-    persist_env({k: v for k, v in env.items() if v}, profile)
+    if not persist_env({k: v for k, v in env.items() if v}, profile):
+        raise click.ClickException("Failed to save AWS configuration.")
 
 
 @configure.command(help="Configure metaflow to use Kubernetes.")
@@ -965,4 +1007,5 @@ def kubernetes(ctx, profile):
     if click.confirm("\nConfigure support for Argo Workflow Events?"):
         env.update(configure_argo_events(existing_env))
 
-    persist_env({k: v for k, v in env.items() if v}, profile)
+    if not persist_env({k: v for k, v in env.items() if v}, profile):
+        raise click.ClickException("Failed to save Kubernetes configuration.")
